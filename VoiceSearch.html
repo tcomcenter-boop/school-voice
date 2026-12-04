@@ -5,48 +5,97 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>جست‌وجوی صوتی دانش‌آموز</title>
 <style>
-*{box-sizing:border-box}body{margin:0;padding:18px;background:#f1f5f9;color:#1e293b;font-family:Tahoma,Arial,sans-serif}.wrap{max-width:560px;margin:20px auto}.card{background:#fff;border:1px solid #dbe3ec;border-radius:16px;padding:22px;box-shadow:0 4px 18px #0f172a10}h2{font-size:20px;color:#17456b;margin:0 0 12px}.hint{font-size:13px;line-height:2;color:#64748b}.mic{width:100%;border:0;border-radius:12px;padding:18px;margin:18px 0 10px;background:#1769aa;color:#fff;font: bold 18px Tahoma;cursor:pointer}.mic:disabled{opacity:.55}.mic.active{background:#b91c1c}.result{padding:13px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;line-height:2;min-height:54px;white-space:pre-wrap}.actions{display:flex;gap:8px}.actions button{flex:1;padding:12px;border:0;border-radius:9px;font: bold 14px Tahoma;cursor:pointer}.send{background:#0f766e;color:white}.cancel{background:#e2e8f0;color:#334155}.small{font-size:12px;color:#64748b;line-height:1.9;margin-top:12px}
+*{box-sizing:border-box}body{margin:0;padding:18px;background:#f1f5f9;color:#1e293b;font-family:Tahoma,Arial,sans-serif}.wrap{max-width:560px;margin:20px auto}.card{background:#fff;border:1px solid #dbe3ec;border-radius:16px;padding:22px;box-shadow:0 4px 18px #0f172a10}h2{font-size:20px;color:#17456b;margin:0 0 12px}.hint{font-size:13px;line-height:2;color:#64748b}.mic{width:100%;border:0;border-radius:12px;padding:18px;margin:18px 0 10px;background:#1769aa;color:#fff;font:bold 18px Tahoma;cursor:pointer}.mic:disabled{opacity:.55}.mic.active{background:#b91c1c}.result{padding:13px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;line-height:2;min-height:54px;white-space:pre-wrap}.small{font-size:12px;color:#64748b;line-height:1.9;margin-top:12px}
 </style>
 </head>
 <body><div class="wrap"><div class="card">
 <h2>جست‌وجوی صوتی دانش‌آموز</h2>
-<div class="hint">ضبط صدا به‌صورت خودکار شروع می‌شود. کد دانش‌آموزی یا نام و نام خانوادگی را واضح بگویید.
-<br>زمان ضبط: ۵ ثانیه</div>
-<button id="mic" class="mic" onclick="startListening()">🎤 شروع دوباره</button>
-<div id="status" class="result">برای شروع، دکمه میکروفن را بزنید.</div>
-<div class="actions"><button class="send" id="send" onclick="sendResult()" disabled>ارسال دوباره</button><button class="cancel" onclick="window.close()">بستن</button></div>
-<div class="small">پس از ارسال، نتیجه در سامانه اصلی نمایش داده می‌شود و انتخاب دانش‌آموز با تأیید همکار انجام خواهد شد. اگر مرورگر اجازه میکروفن خواست، گزینه Allow / مجاز است را انتخاب کنید.</div>
+<div class="hint">ضبط صدا به‌صورت خودکار شروع می‌شود. کد دانش‌آموزی یا نام و نام خانوادگی را واضح بگویید.<br>زمان ضبط: ۵ ثانیه</div>
+<button id="mic" class="mic" type="button" disabled>🎤 در حال آماده‌سازی...</button>
+<div id="status" class="result" aria-live="polite">در حال آماده‌سازی میکروفون...</div>
+<div class="small">پس از ارسال، این صفحه بسته می‌شود و نتیجه در سامانه اصلی نمایش داده خواهد شد. اگر مرورگر اجازه میکروفون خواست، گزینه Allow / مجاز است را انتخاب کنید.</div>
 </div></div>
 <script>
-let recognition=null,finalTranscript='',autoTimer=null,hasSent=false,finished=false;
+'use strict';
+let recognition=null, finalTranscript='', interimTranscript='', autoTimer=null, closeTimer=null, sent=false, stopping=false;
 const RECORD_MS=5000;
-const mic=document.getElementById('mic'),statusBox=document.getElementById('status'),send=document.getElementById('send');
-function status(t){statusBox.textContent=t;}
-function resetUI(){mic.disabled=false;mic.classList.remove('active');mic.textContent='🎤 شروع دوباره';}
-function returnToApp(message){
- if(hasSent)return;hasSent=true;
- const payload={type:'SCHOOL_VOICE_RESULT',transcript:(finalTranscript||'').trim(),error:message||''};
- if(window.opener&&!window.opener.closed){
-   try{window.opener.postMessage(payload,'https://tcomcenter-boop.github.io');}catch(e){try{window.opener.postMessage(payload,'*')}catch(_){} }
-   status(payload.transcript?'نتیجه ارسال شد؛ صفحه در حال بسته‌شدن است.':(message||'گفتاری تشخیص داده نشد؛ صفحه بسته می‌شود.'));
-   setTimeout(()=>window.close(),450);
- }else{
-   status('سامانه اصلی پیدا نشد. این صفحه را از داخل سامانه باز کنید.');resetUI();
- }
+const mic=document.getElementById('mic');
+const statusBox=document.getElementById('status');
+function setStatus(t){statusBox.textContent=t;}
+function sendToParent(errorMessage=''){
+  if(sent)return;
+  sent=true;
+  if(autoTimer){clearTimeout(autoTimer);autoTimer=null;}
+  if(closeTimer){clearTimeout(closeTimer);closeTimer=null;}
+  const transcript=(finalTranscript||interimTranscript||'').trim();
+  const payload={type:'SCHOOL_VOICE_RESULT',transcript,error:errorMessage||(!transcript?'گفتاری تشخیص داده نشد.':'')};
+  if(window.opener&&!window.opener.closed){
+    // پیام از مبدأ GitHub Pages ارسال می‌شود؛ پنجره والد روی دامنه Google Apps Script است.
+    // از * استفاده می‌کنیم و مبدأ فرستنده در پنجره والد به‌طور دقیق اعتبارسنجی می‌شود.
+    try{window.opener.postMessage(payload,'*');}catch(e){setStatus('ارسال نتیجه به سامانه ناموفق بود. این صفحه را ببندید و دوباره امتحان کنید.');mic.disabled=false;sent=false;return;}
+    setStatus(transcript?'نتیجه ارسال شد؛ صفحه در حال بسته‌شدن است.':(errorMessage||'گفتاری تشخیص داده نشد؛ صفحه بسته می‌شود.'));
+    closeTimer=setTimeout(()=>window.close(),500);
+  }else{
+    sent=false;
+    setStatus('پنجره سامانه اصلی پیدا نشد. این صفحه را از داخل سامانه باز کنید.');
+    mic.disabled=false;
+    mic.textContent='🎤 تلاش دوباره';
+  }
 }
-function finishCapture(message){if(finished)return;finished=true;if(autoTimer){clearTimeout(autoTimer);autoTimer=null;}try{if(recognition)recognition.stop();}catch(e){}if(message&&!finalTranscript.trim())status(message);setTimeout(()=>returnToApp(message),250);}
+function finishAfterStop(errorMessage=''){
+  if(sent)return;
+  if(autoTimer){clearTimeout(autoTimer);autoTimer=null;}
+  if(errorMessage){sendToParent(errorMessage);return;}
+  sendToParent(finalTranscript.trim()?'':(interimTranscript.trim()?'':'در مدت ضبط گفتاری تشخیص داده نشد.'));
+}
+function stopAndWait(){
+  if(stopping||sent)return;
+  stopping=true;
+  setStatus('زمان ضبط تمام شد؛ در حال تکمیل تشخیص و ارسال...');
+  if(autoTimer){clearTimeout(autoTimer);autoTimer=null;}
+  if(recognition){
+    // منتظر onend می‌مانیم تا آخرین نتیجه نهایی نیز دریافت شود.
+    closeTimer=setTimeout(()=>finishAfterStop(),1800);
+    try{recognition.stop();}catch(e){finishAfterStop();}
+  }else finishAfterStop();
+}
 function startListening(){
- if(hasSent){hasSent=false;finished=false;finalTranscript='';send.disabled=true;}
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){returnToApp('این مرورگر قابلیت تشخیص گفتار را ندارد. از Chrome استفاده کنید.');return;}
- if(recognition){try{recognition.abort()}catch(e){}}
- finalTranscript='';finished=false;send.disabled=true;mic.disabled=true;mic.classList.add('active');mic.textContent='🔴 در حال ضبط...';status('در حال گوش دادن؛ کد یا نام دانش‌آموز را بگویید.');
- const r=new SR();recognition=r;r.lang='fa-IR';r.continuous=true;r.interimResults=true;r.maxAlternatives=3;
- r.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)finalTranscript+=t+' ';else interim+=t;}status((finalTranscript.trim()+(interim?'\n'+interim:''))||'در حال دریافت صدا...');};
- r.onerror=e=>{let m='خطا در دریافت صدا.';if(e.error==='not-allowed'||e.error==='service-not-allowed')m='اجازه میکروفن داده نشد. مجوز این سایت را در Chrome روی Allow بگذارید.';else if(e.error==='no-speech')m='صدایی دریافت نشد.';else if(e.error==='audio-capture')m='میکروفن در دسترس نیست یا توسط برنامه دیگری استفاده می‌شود.';else if(e.error==='network')m='سرویس تشخیص گفتار به شبکه دسترسی ندارد.';finishCapture(m);};
- r.onend=()=>{if(!finished){finishCapture(finalTranscript.trim()?'':'گفتاری تشخیص داده نشد.');}};
- try{r.start();autoTimer=setTimeout(()=>{status('زمان ضبط تمام شد؛ در حال ارسال نتیجه...');finishCapture(finalTranscript.trim()?'':'در مدت ضبط، گفتاری تشخیص داده نشد.');},RECORD_MS);}catch(e){finishCapture('شروع میکروفن ممکن نشد. مجوز میکروفن را بررسی کنید.');}
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){sendToParent('این مرورگر قابلیت تشخیص گفتار را ندارد. لطفاً از Chrome استفاده کنید.');return;}
+  finalTranscript='';interimTranscript='';stopping=false;sent=false;
+  mic.disabled=true;mic.classList.add('active');mic.textContent='🔴 در حال ضبط...';
+  setStatus('در حال گوش دادن؛ کد یا نام دانش‌آموز را بگویید.');
+  const r=new SR();recognition=r;
+  r.lang='fa-IR';r.continuous=true;r.interimResults=true;r.maxAlternatives=3;
+  r.onresult=e=>{
+    let interim='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const result=e.results[i];
+      const t=result[0]&&result[0].transcript?result[0].transcript:'';
+      if(result.isFinal)finalTranscript+=(t+' ');else interim+=(t+' ');
+    }
+    interimTranscript=interim.trim();
+    const shown=[finalTranscript.trim(),interimTranscript].filter(Boolean).join('\n');
+    setStatus(shown||'در حال دریافت صدا...');
+  };
+  r.onerror=e=>{
+    let m='خطا در دریافت صدا.';
+    if(e.error==='not-allowed'||e.error==='service-not-allowed')m='اجازه میکروفن داده نشد. مجوز سایت tcomcenter-boop.github.io را در Chrome روی Allow بگذارید.';
+    else if(e.error==='no-speech')m='صدایی دریافت نشد.';
+    else if(e.error==='audio-capture')m='میکروفن در دسترس نیست یا توسط برنامه دیگری استفاده می‌شود.';
+    else if(e.error==='network')m='سرویس تشخیص گفتار به شبکه دسترسی ندارد. اتصال اینترنت یا دسترسی Chrome به سرویس گفتار را بررسی کنید.';
+    finishAfterStop(m);
+  };
+  r.onend=()=>{
+    if(sent)return;
+    if(stopping){finishAfterStop();return;}
+    // اگر سرویس زودتر از ۵ ثانیه متوقف شد، نتیجه فعلی را برمی‌گردانیم.
+    finishAfterStop(finalTranscript.trim()?'':'تشخیص گفتار پیش از پایان ضبط متوقف شد.');
+  };
+  try{
+    r.start();
+    autoTimer=setTimeout(stopAndWait,RECORD_MS);
+  }catch(e){finishAfterStop('شروع میکروفن ممکن نشد. مجوز میکروفن و تنظیمات Chrome را بررسی کنید.');}
 }
-function sendResult(){returnToApp('');}
-window.addEventListener('load',()=>setTimeout(startListening,350));
+window.addEventListener('load',()=>setTimeout(startListening,500));
 </script></body></html>
