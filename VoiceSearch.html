@@ -10,26 +10,43 @@
 </head>
 <body><div class="wrap"><div class="card">
 <h2>جست‌وجوی صوتی دانش‌آموز</h2>
-<div class="hint">روی دکمه میکروفن بزنید و یکی از این دو مورد را بگویید:<br>• کد دانش‌آموزی؛ ابتدا سه رقم و سپس دو رقم آخر<br>• نام و نام خانوادگی دانش‌آموز</div>
-<button id="mic" class="mic" onclick="startListening()">🎤 شروع ضبط صدا</button>
+<div class="hint">ضبط صدا به‌صورت خودکار شروع می‌شود. کد دانش‌آموزی یا نام و نام خانوادگی را واضح بگویید.
+<br>زمان ضبط: ۵ ثانیه</div>
+<button id="mic" class="mic" onclick="startListening()">🎤 شروع دوباره</button>
 <div id="status" class="result">برای شروع، دکمه میکروفن را بزنید.</div>
-<div class="actions"><button class="send" id="send" onclick="sendResult()" disabled>ارسال نتیجه به سامانه</button><button class="cancel" onclick="window.close()">بستن</button></div>
+<div class="actions"><button class="send" id="send" onclick="sendResult()" disabled>ارسال دوباره</button><button class="cancel" onclick="window.close()">بستن</button></div>
 <div class="small">پس از ارسال، نتیجه در سامانه اصلی نمایش داده می‌شود و انتخاب دانش‌آموز با تأیید همکار انجام خواهد شد. اگر مرورگر اجازه میکروفن خواست، گزینه Allow / مجاز است را انتخاب کنید.</div>
 </div></div>
 <script>
-let recognition=null,finalTranscript='';
+let recognition=null,finalTranscript='',autoTimer=null,hasSent=false,finished=false;
+const RECORD_MS=5000;
 const mic=document.getElementById('mic'),statusBox=document.getElementById('status'),send=document.getElementById('send');
 function status(t){statusBox.textContent=t;}
-function startListening(){
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){status('این مرورگر قابلیت تشخیص گفتار را ندارد. لطفاً صفحه را با Chrome و از طریق HTTPS باز کنید.');return;}
- if(recognition){try{recognition.abort()}catch(e){}}
- finalTranscript='';send.disabled=true;mic.disabled=true;mic.classList.add('active');mic.textContent='🔴 در حال گوش دادن...';status('در حال گوش دادن... کد یا نام دانش‌آموز را بگویید.');
- const r=new SR();recognition=r;r.lang='fa-IR';r.continuous=false;r.interimResults=true;r.maxAlternatives=3;
- r.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)finalTranscript+=t+' ';else interim+=t;}status(finalTranscript.trim()+(interim?'\n'+interim:'' )||'در حال دریافت صدا...');};
- r.onerror=e=>{mic.disabled=false;mic.classList.remove('active');mic.textContent='🎤 تلاش دوباره';let m='خطا در دریافت صدا.';if(e.error==='not-allowed'||e.error==='service-not-allowed')m='اجازه میکروفن داده نشد. مجوز میکروفن این صفحه را در تنظیمات سایت Chrome روی Allow بگذارید و دوباره تلاش کنید.';else if(e.error==='no-speech')m='صدایی دریافت نشد. نزدیک‌تر به میکروفن صحبت کنید و دوباره تلاش کنید.';else if(e.error==='audio-capture')m='میکروفن در دسترس نیست یا توسط برنامه دیگری استفاده می‌شود.';else if(e.error==='network')m='سرویس تشخیص گفتار به شبکه دسترسی ندارد. اتصال اینترنت را بررسی کنید.';status(m);};
- r.onend=()=>{mic.disabled=false;mic.classList.remove('active');mic.textContent='🎤 ضبط دوباره';if(finalTranscript.trim()){finalTranscript=finalTranscript.trim();status('متن تشخیص‌داده‌شده:\n'+finalTranscript);send.disabled=false;}else if(!statusBox.textContent.startsWith('اجازه')&&!statusBox.textContent.startsWith('میکروفن')&&!statusBox.textContent.startsWith('سرویس'))status('گفتاری تشخیص داده نشد. دوباره تلاش کنید.');};
- try{r.start()}catch(e){mic.disabled=false;mic.classList.remove('active');mic.textContent='🎤 شروع ضبط صدا';status('شروع میکروفن ممکن نشد. صفحه را تازه‌سازی کنید و دوباره تلاش کنید.');}
+function resetUI(){mic.disabled=false;mic.classList.remove('active');mic.textContent='🎤 شروع دوباره';}
+function returnToApp(message){
+ if(hasSent)return;hasSent=true;
+ const payload={type:'SCHOOL_VOICE_RESULT',transcript:(finalTranscript||'').trim(),error:message||''};
+ if(window.opener&&!window.opener.closed){
+   try{window.opener.postMessage(payload,'https://tcomcenter-boop.github.io');}catch(e){try{window.opener.postMessage(payload,'*')}catch(_){} }
+   status(payload.transcript?'نتیجه ارسال شد؛ صفحه در حال بسته‌شدن است.':(message||'گفتاری تشخیص داده نشد؛ صفحه بسته می‌شود.'));
+   setTimeout(()=>window.close(),450);
+ }else{
+   status('سامانه اصلی پیدا نشد. این صفحه را از داخل سامانه باز کنید.');resetUI();
+ }
 }
-function sendResult(){if(!finalTranscript.trim())return;if(!window.opener||window.opener.closed){status('سامانه اصلی باز نیست. این صفحه را از داخل سامانه باز کنید.');return;}window.opener.postMessage({type:'SCHOOL_VOICE_RESULT',transcript:finalTranscript},'*');status('نتیجه به سامانه اصلی ارسال شد. می‌توانید این صفحه را ببندید.');send.disabled=true;}
+function finishCapture(message){if(finished)return;finished=true;if(autoTimer){clearTimeout(autoTimer);autoTimer=null;}try{if(recognition)recognition.stop();}catch(e){}if(message&&!finalTranscript.trim())status(message);setTimeout(()=>returnToApp(message),250);}
+function startListening(){
+ if(hasSent){hasSent=false;finished=false;finalTranscript='';send.disabled=true;}
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){returnToApp('این مرورگر قابلیت تشخیص گفتار را ندارد. از Chrome استفاده کنید.');return;}
+ if(recognition){try{recognition.abort()}catch(e){}}
+ finalTranscript='';finished=false;send.disabled=true;mic.disabled=true;mic.classList.add('active');mic.textContent='🔴 در حال ضبط...';status('در حال گوش دادن؛ کد یا نام دانش‌آموز را بگویید.');
+ const r=new SR();recognition=r;r.lang='fa-IR';r.continuous=true;r.interimResults=true;r.maxAlternatives=3;
+ r.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)finalTranscript+=t+' ';else interim+=t;}status((finalTranscript.trim()+(interim?'\n'+interim:''))||'در حال دریافت صدا...');};
+ r.onerror=e=>{let m='خطا در دریافت صدا.';if(e.error==='not-allowed'||e.error==='service-not-allowed')m='اجازه میکروفن داده نشد. مجوز این سایت را در Chrome روی Allow بگذارید.';else if(e.error==='no-speech')m='صدایی دریافت نشد.';else if(e.error==='audio-capture')m='میکروفن در دسترس نیست یا توسط برنامه دیگری استفاده می‌شود.';else if(e.error==='network')m='سرویس تشخیص گفتار به شبکه دسترسی ندارد.';finishCapture(m);};
+ r.onend=()=>{if(!finished){finishCapture(finalTranscript.trim()?'':'گفتاری تشخیص داده نشد.');}};
+ try{r.start();autoTimer=setTimeout(()=>{status('زمان ضبط تمام شد؛ در حال ارسال نتیجه...');finishCapture(finalTranscript.trim()?'':'در مدت ضبط، گفتاری تشخیص داده نشد.');},RECORD_MS);}catch(e){finishCapture('شروع میکروفن ممکن نشد. مجوز میکروفن را بررسی کنید.');}
+}
+function sendResult(){returnToApp('');}
+window.addEventListener('load',()=>setTimeout(startListening,350));
 </script></body></html>
