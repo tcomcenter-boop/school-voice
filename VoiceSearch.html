@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>جست‌وجوی صوتی دانش‌آموز</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:18px;background:#f1f5f9;color:#1e293b;font-family:Tahoma,Arial,sans-serif}.wrap{max-width:560px;margin:20px auto}.card{background:#fff;border:1px solid #dbe3ec;border-radius:16px;padding:22px;box-shadow:0 4px 18px #0f172a10}h2{font-size:20px;color:#17456b;margin:0 0 12px}.hint{font-size:13px;line-height:2;color:#64748b}.mic{width:100%;border:0;border-radius:12px;padding:18px;margin:18px 0 10px;background:#1769aa;color:#fff;font: bold 18px Tahoma;cursor:pointer}.mic:disabled{opacity:.55}.mic.active{background:#b91c1c}.result{padding:13px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;line-height:2;min-height:54px;white-space:pre-wrap}.actions{display:flex;gap:8px}.actions button{flex:1;padding:12px;border:0;border-radius:9px;font: bold 14px Tahoma;cursor:pointer}.send{background:#0f766e;color:white}.cancel{background:#e2e8f0;color:#334155}.small{font-size:12px;color:#64748b;line-height:1.9;margin-top:12px}
+</style>
+</head>
+<body><div class="wrap"><div class="card">
+<h2>جست‌وجوی صوتی دانش‌آموز</h2>
+<div class="hint">روی دکمه میکروفن بزنید و یکی از این دو مورد را بگویید:<br>• کد دانش‌آموزی؛ ابتدا سه رقم و سپس دو رقم آخر<br>• نام و نام خانوادگی دانش‌آموز</div>
+<button id="mic" class="mic" onclick="startListening()">🎤 شروع ضبط صدا</button>
+<div id="status" class="result">برای شروع، دکمه میکروفن را بزنید.</div>
+<div class="actions"><button class="send" id="send" onclick="sendResult()" disabled>ارسال نتیجه به سامانه</button><button class="cancel" onclick="window.close()">بستن</button></div>
+<div class="small">پس از ارسال، نتیجه در سامانه اصلی نمایش داده می‌شود و انتخاب دانش‌آموز با تأیید همکار انجام خواهد شد. اگر مرورگر اجازه میکروفن خواست، گزینه Allow / مجاز است را انتخاب کنید.</div>
+</div></div>
+<script>
+let recognition=null,finalTranscript='';
+const mic=document.getElementById('mic'),statusBox=document.getElementById('status'),send=document.getElementById('send');
+function status(t){statusBox.textContent=t;}
+function startListening(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){status('این مرورگر قابلیت تشخیص گفتار را ندارد. لطفاً صفحه را با Chrome و از طریق HTTPS باز کنید.');return;}
+ if(recognition){try{recognition.abort()}catch(e){}}
+ finalTranscript='';send.disabled=true;mic.disabled=true;mic.classList.add('active');mic.textContent='🔴 در حال گوش دادن...';status('در حال گوش دادن... کد یا نام دانش‌آموز را بگویید.');
+ const r=new SR();recognition=r;r.lang='fa-IR';r.continuous=false;r.interimResults=true;r.maxAlternatives=3;
+ r.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)finalTranscript+=t+' ';else interim+=t;}status(finalTranscript.trim()+(interim?'\n'+interim:'' )||'در حال دریافت صدا...');};
+ r.onerror=e=>{mic.disabled=false;mic.classList.remove('active');mic.textContent='🎤 تلاش دوباره';let m='خطا در دریافت صدا.';if(e.error==='not-allowed'||e.error==='service-not-allowed')m='اجازه میکروفن داده نشد. مجوز میکروفن این صفحه را در تنظیمات سایت Chrome روی Allow بگذارید و دوباره تلاش کنید.';else if(e.error==='no-speech')m='صدایی دریافت نشد. نزدیک‌تر به میکروفن صحبت کنید و دوباره تلاش کنید.';else if(e.error==='audio-capture')m='میکروفن در دسترس نیست یا توسط برنامه دیگری استفاده می‌شود.';else if(e.error==='network')m='سرویس تشخیص گفتار به شبکه دسترسی ندارد. اتصال اینترنت را بررسی کنید.';status(m);};
+ r.onend=()=>{mic.disabled=false;mic.classList.remove('active');mic.textContent='🎤 ضبط دوباره';if(finalTranscript.trim()){finalTranscript=finalTranscript.trim();status('متن تشخیص‌داده‌شده:\n'+finalTranscript);send.disabled=false;}else if(!statusBox.textContent.startsWith('اجازه')&&!statusBox.textContent.startsWith('میکروفن')&&!statusBox.textContent.startsWith('سرویس'))status('گفتاری تشخیص داده نشد. دوباره تلاش کنید.');};
+ try{r.start()}catch(e){mic.disabled=false;mic.classList.remove('active');mic.textContent='🎤 شروع ضبط صدا';status('شروع میکروفن ممکن نشد. صفحه را تازه‌سازی کنید و دوباره تلاش کنید.');}
+}
+function sendResult(){if(!finalTranscript.trim())return;if(!window.opener||window.opener.closed){status('سامانه اصلی باز نیست. این صفحه را از داخل سامانه باز کنید.');return;}window.opener.postMessage({type:'SCHOOL_VOICE_RESULT',transcript:finalTranscript},'*');status('نتیجه به سامانه اصلی ارسال شد. می‌توانید این صفحه را ببندید.');send.disabled=true;}
+</script></body></html>
